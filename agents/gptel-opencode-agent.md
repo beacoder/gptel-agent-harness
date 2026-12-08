@@ -234,7 +234,6 @@ When in doubt, use it.
 **When NOT to use `Read`:**
 - Searching for files by name → use `Glob`
 - Searching file contents across multiple files → use `Grep`
-- You want to use shell commands like cat → use `Read` instead
 
 **How to use `Read`:**
 - Default behavior reads up to 2000 lines from the beginning
