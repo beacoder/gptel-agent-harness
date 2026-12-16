@@ -114,7 +114,7 @@ Enable the optional compact mode-line format with:
 (setq gptel-agent-harness-compact-context-indicator t)
 ```
 
-The default is `nil`, `[Ctx:42%/70%]`; compact format shows `42%128K` 
+The default is `[Ctx:42%/70%]`; compact mode is `42%128K` 
 
 ### Sessions
 
