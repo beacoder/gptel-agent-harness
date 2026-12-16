@@ -107,6 +107,15 @@ Model context windows can be extended with:
              '("openai/gpt-oss-120b" . 128000))
 ```
 
+
+Enable the optional compact mode-line format with:
+
+```elisp
+(setq gptel-agent-harness-compact-context-indicator t)
+```
+
+The default is `nil`, `[Ctx:42%/70%]`; compact format shows `42%128K` 
+
 ### Sessions
 
 ```elisp
@@ -204,23 +213,3 @@ Keybindings are optional:
 ## License
 
 GPL-3.0-or-later
-
-### Compact context indicator
-
-Enable the optional compact mode-line format with:
-
-```elisp
-(setq gptel-agent-harness-compact-context-indicator t)
-```
-
-The default is `nil`, retaining the `[Ctx:42%/70%]` usage/compaction-threshold
-format. The compact format shows `42%128K` (usage and context-window size;
-K means 1,000 tokens). Both require `gptel-agent-harness-show-context-ratio`.
-
-Usage reflects the latest individual model call: normalized input + cached
-input + output, not cumulative usage across a tool loop. Cache writes already
-included in input and reasoning already included in output are not added again.
-The tooltip identifies this as a last-turn measurement, not a live estimate of
-the next prompt. No usage is shown before a report arrives. An unknown model
-limit is displayed as `[Ctx:TOKENS/?]`, without assuming a 128K window.
-This display does not change automatic compaction's estimation policy.
