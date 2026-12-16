@@ -107,6 +107,15 @@ Model context windows can be extended with:
              '("openai/gpt-oss-120b" . 128000))
 ```
 
+
+Enable the optional compact mode-line format with:
+
+```elisp
+(setq gptel-agent-harness-compact-context-indicator t)
+```
+
+The default is `[Ctx:42%/70%]`; compact mode is `42%128K` 
+
 ### Sessions
 
 ```elisp
