@@ -55,31 +55,44 @@
         (should (< ratio 0.08))))))
 
 (ert-deftest gptel-agent-harness-test-context-ratio-indicator ()
-  "Test context ratio indicator string generation."
-  (let ((gptel-agent-harness-show-context-ratio t)
-        (gptel-agent-harness-context-trigger 0.70))
-    ;; nil ratio → empty string
-    (let ((gptel-agent-harness--context-ratio nil))
-      (should (equal (gptel-agent-harness--context-ratio-indicator) "")))
-    ;; Low usage → success face
-    (let ((gptel-agent-harness--context-ratio 0.25))
-      (let ((result (gptel-agent-harness--context-ratio-indicator)))
-        (should (string-match-p "\\[Ctx:25%%/70%%\\]" result))
-        (should (eq (get-text-property 0 'face result) 'success))))
-    ;; Medium usage → warning face
-    (let ((gptel-agent-harness--context-ratio 0.60))
-      (let ((result (gptel-agent-harness--context-ratio-indicator)))
-        (should (string-match-p "\\[Ctx:60%%/70%%\\]" result))
-        (should (eq (get-text-property 0 'face result) 'warning))))
-    ;; High usage → error face
-    (let ((gptel-agent-harness--context-ratio 0.85))
-      (let ((result (gptel-agent-harness--context-ratio-indicator)))
-        (should (string-match-p "\\[Ctx:85%%/70%%\\]" result))
-        (should (eq (get-text-property 0 'face result) 'error))))
-    ;; Display disabled → empty string
-    (let ((gptel-agent-harness-show-context-ratio nil)
-          (gptel-agent-harness--context-ratio 0.50))
-      (should (equal (gptel-agent-harness--context-ratio-indicator) "")))))
+  "Both formats use individual-turn usage and retain threshold colors."
+  (with-temp-buffer
+    (let ((gptel-agent-harness-show-context-ratio t)
+          (gptel-agent-harness-compact-context-indicator nil)
+          (gptel-agent-harness-context-trigger 0.70)
+          (gptel-agent-harness-display-window-function (lambda () 128000)))
+      (should-not (gptel-agent-harness--context-ratio-indicator))
+      (dolist (case '((32000 25 success) (76800 60 warning) (108800 85 error)))
+        (gptel-agent-harness--capture-turn-usage
+         (list :input (car case) :output 0) '(:input 999999))
+        (let ((result (gptel-agent-harness--context-ratio-indicator)))
+          (should (equal (substring-no-properties result)
+                         (format " [Ctx:%d%%%%/70%%%%]" (nth 1 case))))
+          (should (eq (get-text-property 0 'face result) (nth 2 case))))
+        (let ((gptel-agent-harness-compact-context-indicator t))
+          (should (equal (substring-no-properties
+                          (gptel-agent-harness--context-ratio-indicator))
+                         (format " %d%%%%128K" (nth 1 case))))))
+      (let ((gptel-agent-harness-show-context-ratio nil))
+        (should-not (gptel-agent-harness--context-ratio-indicator))))))
+
+(ert-deftest gptel-agent-harness-test-context-turn-accounting ()
+  "Count cache reads once, ignore cumulative totals, handle unknown limits."
+  (with-temp-buffer
+    (let ((gptel-agent-harness-show-context-ratio t)
+          (gptel-agent-harness-compact-context-indicator t)
+          (gptel-agent-harness-display-window-function (lambda () 1000)))
+      (gptel-agent-harness--capture-turn-usage
+       '(:input 100 :cached 400 :cache 20 :output 50) '(:input 9000))
+      (should (equal (substring-no-properties
+                      (gptel-agent-harness--context-ratio-indicator)) " 55%%1K"))
+      (gptel-agent-harness--capture-turn-usage '(:input 1100 :output 0))
+      (should (equal (substring-no-properties
+                      (gptel-agent-harness--context-ratio-indicator)) " 110%%1K"))
+      (let ((gptel-agent-harness-display-window-function (lambda () nil)))
+        (gptel-agent-harness--capture-turn-usage '(:input 20)))
+      (should (equal (substring-no-properties
+                      (gptel-agent-harness--context-ratio-indicator)) " [Ctx:20/?]")))))
 
 ;;;; Update Context Ratio Tests
 
@@ -215,7 +228,8 @@ It must be a no-op for non-top-level FSMs or when :data is still a buffer."
                           mode-line-format)
                     (memq 'gptel-agent-harness--mode-line-construct
                           mode-line-misc-info)))
-        (setq-local gptel-agent-harness--context-ratio 0.42)
+        (setq-local gptel-agent-harness--last-turn-usage '(:input 420 :output 0)
+                    gptel-agent-harness--last-turn-window 1000)
         (should (string-match-p
                  "\\[Ctx:42%%/70%%\\]"
                  (gptel-agent-harness--context-ratio-indicator))))
