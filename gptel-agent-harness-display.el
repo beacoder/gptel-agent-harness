@@ -39,6 +39,15 @@
   :type 'boolean
   :group 'gptel-agent-harness)
 
+(defcustom gptel-agent-harness-compact-context-indicator nil
+  "Whether to use a compact context indicator in the mode-line.
+When non-nil, show usage and window size as, for example, `42%128K'.
+Otherwise show usage and the compaction threshold as `[Ctx:42%/80%]'.
+An unknown context limit is shown as `[Ctx:TOKENS/?]' in either style.
+Requires `gptel-agent-harness-show-context-ratio' to be non-nil."
+  :type 'boolean
+  :group 'gptel-agent-harness)
+
 (defun gptel-agent-harness--mode-indicator ()
   "Return a propertized string showing the current build/plan mode."
   (let* ((plan-p (eq gptel-agent-harness--mode 'plan))
@@ -51,25 +60,60 @@
                                  "Agent mode: plan — read-only phase; only the plan file is writable")
                              "Agent mode: build"))))
 
+(defvar-local gptel-agent-harness--last-turn-usage nil
+  "Normalized usage for the last individual model turn, never cumulative.")
+
+(defvar-local gptel-agent-harness--last-turn-window nil
+  "Known context limit captured with the last turn, or nil.")
+
+(defvar gptel-agent-harness-display-window-function
+  #'gptel-agent-harness--display-model-window
+  "Function returning a known context limit without network access.")
+
+(defun gptel-agent-harness--display-model-window ()
+  "Return explicitly configured model context size, without a guessed default."
+  (let ((cw (and (symbolp gptel-model) (get gptel-model :context-window))))
+    (and (numberp cw) (> cw 0) (* 1000 cw))))
+
+(defun gptel-agent-harness--capture-turn-usage (tokens &optional _tokens-full)
+  "Capture TOKENS, not cumulative tool-loop usage in TOKENS-FULL.
+Gptel normalizes input to exclude cache reads but include cache writes.
+Output already includes reasoning for supported OpenAI-style backends."
+  (when (and tokens (numberp (plist-get tokens :input)))
+    (setq gptel-agent-harness--last-turn-usage (copy-sequence tokens)
+          gptel-agent-harness--last-turn-window
+          (funcall gptel-agent-harness-display-window-function))
+    (force-mode-line-update)))
+
+(advice-add 'gptel--update-token-usage :after
+            #'gptel-agent-harness--capture-turn-usage)
+
 (defun gptel-agent-harness--context-ratio-indicator ()
-  "Return a propertized string showing context usage ratio.
-Returns empty string if ratio is not yet computed or display is disabled."
-  (if (and gptel-agent-harness-show-context-ratio
-           gptel-agent-harness--context-ratio)
-      (let* ((pct (round (* 100 gptel-agent-harness--context-ratio)))
-             (threshold-pct (round (* 100 gptel-agent-harness-context-trigger)))
-             (face (cond
-                    ((>= pct 80) 'error)
-                    ((and (>= pct 50) (< pct 80)) 'warning)
-                    (t 'success)))
-             ;; Use %%%% so `format' produces "%%", which mode-line
-             ;; renders as a literal "%" (since % is a mode-line format spec).
-             (text (format " [Ctx:%d%%%%/%d%%%%]" pct threshold-pct)))
-        (propertize text 'face face
-                    'help-echo (format "Context window usage: %d%%\nCompaction threshold: %d%%"
-                                       pct
-                                       threshold-pct)))
-    ""))
+  "Show last measured turn usage; never sum successive model calls.
+An unknown context limit is shown as ?, not a fabricated percentage.
+The count is a last-turn measurement, not a prediction of the next prompt."
+  (when gptel-agent-harness-show-context-ratio
+    (let* ((usage gptel-agent-harness--last-turn-usage)
+           (total (if usage gptel-agent-harness--last-turn-window
+                    (funcall gptel-agent-harness-display-window-function)))
+           (total (and (numberp total) (> total 0) total))
+           (used (and usage (+ (or (plist-get usage :input) 0)
+                               (or (plist-get usage :cached) 0)
+                               (or (plist-get usage :output) 0))))
+           (pct (and used total (round (/ (* 100.0 used) total)))))
+      (when used
+        (propertize
+         ;; Escape percent signs for mode-line evaluation.
+         (cond ((null pct) (format " [Ctx:%d/?]" used))
+               (gptel-agent-harness-compact-context-indicator
+                (format " %d%%%%%gK" pct (/ total 1000.0)))
+               (t (format " [Ctx:%d%%%%/%d%%%%]" pct
+                          (round (* 100 gptel-agent-harness-context-trigger)))))
+         'face (cond ((null pct) 'shadow) ((>= pct 80) 'error)
+                     ((>= pct 50) 'warning) (t 'success))
+         'help-echo
+         (format "Last model turn: %d tokens (input + cache reads + output)\nContext limit: %s. Not a live estimate of the next request."
+                 used (or total "unknown")))))))
 
 (defvar-local gptel-agent-harness--mode-line-construct
   '(:eval (concat (gptel-agent-harness--mode-indicator)
